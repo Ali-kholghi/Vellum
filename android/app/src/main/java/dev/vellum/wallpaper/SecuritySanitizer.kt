@@ -49,17 +49,29 @@ object SecuritySanitizer {
             <script>
             (function(){
               var cap = $fpsCap;
-              if (cap < 120) {
-                var orig = window.requestAnimationFrame.bind(window);
-                var last = 0, min = (1000 / cap) - 1;
-                window.requestAnimationFrame = function(cb){
-                  return orig(function step(ts){
-                    if (ts !== last && ts - last < min) { orig(step); return; }
-                    last = ts;
-                    cb(ts);
-                  });
-                };
-              }
+              var orig = window.requestAnimationFrame.bind(window);
+              var last = 0, min = cap < 120 ? (1000 / cap) - 1 : 0;
+              var visible = true;
+              var pending = [];
+              window.addEventListener('vellum:visibility', function(e){
+                visible = !(e && e.detail && e.detail.visible === false);
+                if (visible && pending.length) {
+                  var q = pending.slice();
+                  pending.length = 0;
+                  last = 0;
+                  for (var i = 0; i < q.length; i++) orig(q[i]);
+                }
+              });
+              window.requestAnimationFrame = function(cb){
+                function step(ts){
+                  if (!visible) { pending.push(step); return; }
+                  if (min > 0 && last !== 0 && ts !== last && ts - last < min) { orig(step); return; }
+                  last = ts;
+                  cb(ts);
+                }
+                if (!visible) { pending.push(step); return 0; }
+                return orig(step);
+              };
             })();
             </script>
         """.trimIndent()

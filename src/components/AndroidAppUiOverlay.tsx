@@ -52,7 +52,7 @@ export function AndroidAppUiOverlay({
   const [fullscreenPreview, setFullscreenPreview] = useState(false);
   const [showSystemSheet, setShowSystemSheet] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<WallpaperItem | null>(null);
-  const [hardwareAccel, setHardwareAccel] = useState(false);
+  const [hardwareAccel, setHardwareAccel] = useState(true);
 
   const selectedAnalysis = useMemo(
     () => analyzeWallpaperHtml(selectedWallpaper.html, policy),
@@ -316,8 +316,8 @@ export function AndroidAppUiOverlay({
                 onChange={(val) => onTogglePolicyKey('enforceStrictCsp', val)}
               />
               <BoutiqueSwitchRow
-                title="GPU WebGL Mode"
-                subtitle="Hardware layer (off prevents ROM blank screens)"
+                title="Hardware GPU Acceleration"
+                subtitle="Smooth 60/120fps WebGL & lower CPU battery draw"
                 checked={hardwareAccel}
                 onChange={setHardwareAccel}
               />

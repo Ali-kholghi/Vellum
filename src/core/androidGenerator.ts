@@ -85,6 +85,7 @@ import android.view.SurfaceHolder
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
+import android.webkit.CookieManager
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -95,6 +96,8 @@ import android.widget.FrameLayout
 import androidx.webkit.WebViewAssetLoader
 import java.io.ByteArrayInputStream
 import java.io.File
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.math.abs
 
 /**
  * High-performance, zero-network HTML Live Wallpaper Service.
@@ -116,7 +119,10 @@ class HtmlWallpaperService : WallpaperService() {
         private var loadedFpsCap: Int = ${policy.defaultFpsCap}
         private var loadedOffline: Boolean = ${policy.blockExternalNetwork}
         private var loadedStrictCsp: Boolean = ${policy.enforceStrictCsp}
-        private var loadedHardwareAccel: Boolean = false
+        private var loadedHardwareAccel: Boolean = true
+        private var isEngineVisible: Boolean = false
+        private var countedVisible: Boolean = false
+        private var lastSentOffset: Float = -1f
         private var currentWidth = 1080
         private var currentHeight = 2400
         private var lastFallbackFrameNs = 0L
@@ -153,6 +159,7 @@ class HtmlWallpaperService : WallpaperService() {
 
         override fun onVisibilityChanged(visible: Boolean) {
             super.onVisibilityChanged(visible)
+            isEngineVisible = visible
             val view = webView ?: return
             val prefs = getSharedPreferences("vellum_prefs", Context.MODE_PRIVATE)
             val pauseOnHide = prefs.getBoolean("suspend_when_hidden", ${policy.suspendWhenHidden})
@@ -162,7 +169,7 @@ class HtmlWallpaperService : WallpaperService() {
                 val targetFps = prefs.getInt("fps_cap", ${policy.defaultFpsCap})
                 val targetOffline = prefs.getBoolean("block_network", ${policy.blockExternalNetwork})
                 val targetCsp = prefs.getBoolean("strict_csp", ${policy.enforceStrictCsp})
-                val targetHw = prefs.getBoolean("hardware_accel", false)
+                val targetHw = prefs.getBoolean("hardware_accel", true)
                 if (targetHw != loadedHardwareAccel) {
                     loadedHardwareAccel = targetHw
                     view.setLayerType(
@@ -178,8 +185,13 @@ class HtmlWallpaperService : WallpaperService() {
                 ) {
                     loadActiveWallpaper(view)
                 }
-                view.onResume()
-                view.resumeTimers()
+                if (!countedVisible) {
+                    countedVisible = true
+                    markWebViewVisible(view)
+                } else {
+                    view.onResume()
+                    view.resumeTimers()
+                }
                 view.evaluateJavascript(
                     "window.dispatchEvent(new CustomEvent('vellum:visibility',{detail:{visible:true}}));",
                     null
@@ -191,9 +203,15 @@ class HtmlWallpaperService : WallpaperService() {
                     null
                 )
                 if (usingCanvasFallback) stopFallbackLoop()
-                if (pauseOnHide) {
+                if (countedVisible) {
+                    countedVisible = false
+                    if (pauseOnHide) {
+                        markWebViewHidden(view, pauseTimersIfIdle = true)
+                    } else {
+                        decrementVisibleCount()
+                    }
+                } else if (pauseOnHide) {
                     view.onPause()
-                    view.pauseTimers()
                 }
             }
         }
@@ -214,6 +232,9 @@ class HtmlWallpaperService : WallpaperService() {
                 xPixelOffset,
                 yPixelOffset
             )
+            if (!isEngineVisible) return
+            if (lastSentOffset >= 0f && abs(xOffset - lastSentOffset) < 0.002f) return
+            lastSentOffset = xOffset
             webView?.evaluateJavascript(
                 "window.dispatchEvent(new CustomEvent('vellum:offset',{detail:{x:\$xOffset}}));",
                 null
@@ -326,7 +347,7 @@ class HtmlWallpaperService : WallpaperService() {
             loadedFpsCap = fpsCap
             loadedOffline = blockNetwork
             loadedStrictCsp = strictCsp
-            loadedHardwareAccel = prefs.getBoolean("hardware_accel", false)
+            loadedHardwareAccel = prefs.getBoolean("hardware_accel", true)
 
             val rawHtml = readWallpaperHtml(this@HtmlWallpaperService, activeFileName)
             val hardenedHtml = SecuritySanitizer.wrapWithPolicy(
@@ -337,8 +358,13 @@ class HtmlWallpaperService : WallpaperService() {
             )
 
             view.post {
-                view.onResume()
-                view.resumeTimers()
+                if (!countedVisible) {
+                    countedVisible = true
+                    markWebViewVisible(view)
+                } else {
+                    view.onResume()
+                    view.resumeTimers()
+                }
                 view.loadDataWithBaseURL(
                     "https://appassets.androidplatform.net/wallpapers/",
                     hardenedHtml,
@@ -352,9 +378,14 @@ class HtmlWallpaperService : WallpaperService() {
         private fun teardownRenderer() {
             stopFallbackLoop()
             usingCanvasFallback = false
+            if (countedVisible) {
+                countedVisible = false
+                decrementVisibleCount()
+            }
             webView?.apply {
                 stopLoading()
                 loadUrl("about:blank")
+                (parent as? ViewGroup)?.removeView(this)
                 destroy()
             }
             webView = null
@@ -397,7 +428,7 @@ class HtmlWallpaperService : WallpaperService() {
             }
 
             val prefs = context.getSharedPreferences("vellum_prefs", Context.MODE_PRIVATE)
-            val useHardware = prefs.getBoolean("hardware_accel", false)
+            val useHardware = prefs.getBoolean("hardware_accel", true)
             webView = createConfiguredWebView(context).apply {
                 layoutParams = FrameLayout.LayoutParams(widthPx, heightPx)
                 setLayerType(
@@ -413,6 +444,32 @@ class HtmlWallpaperService : WallpaperService() {
     }
 
     companion object {
+        private val activeVisibleWebViews = AtomicInteger(0)
+
+        fun markWebViewVisible(view: WebView) {
+            activeVisibleWebViews.incrementAndGet()
+            view.onResume()
+            view.resumeTimers()
+        }
+
+        fun markWebViewHidden(view: WebView, pauseTimersIfIdle: Boolean) {
+            val remaining = decrementVisibleCount()
+            view.onPause()
+            if (pauseTimersIfIdle && remaining == 0) {
+                view.pauseTimers()
+            }
+        }
+
+        fun decrementVisibleCount(): Int {
+            while (true) {
+                val current = activeVisibleWebViews.get()
+                if (current <= 0) return 0
+                if (activeVisibleWebViews.compareAndSet(current, current - 1)) {
+                    return current - 1
+                }
+            }
+        }
+
         fun readWallpaperHtml(context: Context, fileName: String): String {
             val userFile = File(context.filesDir, "wallpapers/\$fileName")
             return when {
@@ -437,6 +494,8 @@ class HtmlWallpaperService : WallpaperService() {
             val assetLoader = WebViewAssetLoader.Builder()
                 .addPathHandler("/wallpapers/", WebViewAssetLoader.AssetsPathHandler(context))
                 .build()
+
+            runCatching { CookieManager.getInstance().setAcceptCookie(false) }
 
             return WebView(context).apply {
                 setBackgroundColor(Color.BLACK)
@@ -469,6 +528,10 @@ class HtmlWallpaperService : WallpaperService() {
                         request: WebResourceRequest
                     ): WebResourceResponse? {
                         val url = request.url
+                        val scheme = url.scheme?.lowercase()
+                        if (scheme == "data" || scheme == "blob" || scheme == "about") {
+                            return null
+                        }
                         if (url.host == "appassets.androidplatform.net") {
                             return assetLoader.shouldInterceptRequest(url)
                         }
@@ -553,17 +616,29 @@ object SecuritySanitizer {
             <script>
             (function(){
               var cap = \$fpsCap;
-              if (cap < 120) {
-                var orig = window.requestAnimationFrame.bind(window);
-                var last = 0, min = (1000 / cap) - 1;
-                window.requestAnimationFrame = function(cb){
-                  return orig(function step(ts){
-                    if (ts !== last && ts - last < min) { orig(step); return; }
-                    last = ts;
-                    cb(ts);
-                  });
-                };
-              }
+              var orig = window.requestAnimationFrame.bind(window);
+              var last = 0, min = cap < 120 ? (1000 / cap) - 1 : 0;
+              var visible = true;
+              var pending = [];
+              window.addEventListener('vellum:visibility', function(e){
+                visible = !(e && e.detail && e.detail.visible === false);
+                if (visible && pending.length) {
+                  var q = pending.slice();
+                  pending.length = 0;
+                  last = 0;
+                  for (var i = 0; i < q.length; i++) orig(q[i]);
+                }
+              });
+              window.requestAnimationFrame = function(cb){
+                function step(ts){
+                  if (!visible) { pending.push(step); return; }
+                  if (min > 0 && last !== 0 && ts !== last && ts - last < min) { orig(step); return; }
+                  last = ts;
+                  cb(ts);
+                }
+                if (!visible) { pending.push(step); return 0; }
+                return orig(step);
+              };
             })();
             </script>
         """.trimIndent()
@@ -610,6 +685,9 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.LifecycleOwner
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -781,7 +859,7 @@ private fun VellumStudioScreen(
         mutableStateOf(prefs.getBoolean("strict_csp", ${policy.enforceStrictCsp}))
     }
     var hardwareAccel by remember {
-        mutableStateOf(prefs.getBoolean("hardware_accel", false))
+        mutableStateOf(prefs.getBoolean("hardware_accel", true))
     }
 
     val selectedEntry = entries.firstOrNull { it.fileName == selectedFileName } ?: entries.firstOrNull()
@@ -1296,8 +1374,8 @@ private fun VellumStudioScreen(
                                     )
                                     HorizontalDivider(color = Hairline, modifier = Modifier.padding(horizontal = 18.dp))
                                     EngineToggleRow(
-                                        title = "GPU WebGL Mode",
-                                        subtitle = "Use hardware layer (turn off if wallpaper appears blank on your ROM)",
+                                        title = "Hardware GPU Acceleration",
+                                        subtitle = "Silky 60/120fps WebGL & lower CPU battery draw (turn off only if your ROM renders blank)",
                                         checked = hardwareAccel,
                                         onCheckedChange = {
                                             hardwareAccel = it
@@ -1521,12 +1599,47 @@ private fun LiveHtmlWebView(
 ) {
     key(fileName, fpsCap, blockNetwork, strictCsp) {
         var webViewRef by remember { mutableStateOf<WebView?>(null) }
+        var isVisible by remember { mutableStateOf(false) }
 
-        DisposableEffect(Unit) {
+        DisposableEffect(context) {
+            val lifecycle = (context as? LifecycleOwner)?.lifecycle
+            val observer = LifecycleEventObserver { _, event ->
+                val wv = webViewRef ?: return@LifecycleEventObserver
+                when (event) {
+                    Lifecycle.Event.ON_RESUME -> {
+                        if (!isVisible) {
+                            isVisible = true
+                            HtmlWallpaperService.markWebViewVisible(wv)
+                        }
+                        wv.evaluateJavascript(
+                            "window.dispatchEvent(new CustomEvent('vellum:visibility',{detail:{visible:true}}));",
+                            null
+                        )
+                    }
+                    Lifecycle.Event.ON_PAUSE -> {
+                        wv.evaluateJavascript(
+                            "window.dispatchEvent(new CustomEvent('vellum:visibility',{detail:{visible:false}}));",
+                            null
+                        )
+                        if (isVisible) {
+                            isVisible = false
+                            HtmlWallpaperService.markWebViewHidden(wv, pauseTimersIfIdle = true)
+                        }
+                    }
+                    else -> Unit
+                }
+            }
+            lifecycle?.addObserver(observer)
             onDispose {
+                lifecycle?.removeObserver(observer)
                 webViewRef?.apply {
+                    if (isVisible) {
+                        isVisible = false
+                        HtmlWallpaperService.markWebViewHidden(this, pauseTimersIfIdle = true)
+                    }
                     stopLoading()
                     loadUrl("about:blank")
+                    (parent as? ViewGroup)?.removeView(this)
                     destroy()
                 }
                 webViewRef = null
@@ -1542,6 +1655,10 @@ private fun LiveHtmlWebView(
                         ViewGroup.LayoutParams.MATCH_PARENT
                     )
                     webViewRef = this
+                    if (!isVisible) {
+                        isVisible = true
+                        HtmlWallpaperService.markWebViewVisible(this)
+                    }
                     val rawHtml = HtmlWallpaperService.readWallpaperHtml(ctx, fileName)
                     val hardened = SecuritySanitizer.wrapWithPolicy(
                         rawHtml = rawHtml,

@@ -95,6 +95,7 @@ test('generated Android app preserves filenames, supports delete, and configures
     BUILTIN_WALLPAPERS
   );
   const serviceFile = files.find((f) => f.path.endsWith('HtmlWallpaperService.kt'));
+  const sanitizerFile = files.find((f) => f.path.endsWith('SecuritySanitizer.kt'));
   const mainActivity = files.find((f) => f.path.endsWith('MainActivity.kt'));
   const appGradle = files.find((f) => f.path === 'app/build.gradle.kts');
 
@@ -102,8 +103,13 @@ test('generated Android app preserves filenames, supports delete, and configures
   assert.ok(serviceFile.content.includes('Theme_Black_NoTitleBar_Fullscreen'));
   assert.ok(serviceFile.content.includes('setLayout(widthPx, heightPx)'));
   assert.ok(serviceFile.content.includes('VIRTUAL_DISPLAY_FLAG_PRESENTATION'));
-  assert.ok(serviceFile.content.includes('View.LAYER_TYPE_SOFTWARE'));
-  assert.ok(serviceFile.content.includes('hardware_accel'));
+  assert.ok(serviceFile.content.includes('scheme == "data" || scheme == "blob" || scheme == "about"'));
+  assert.ok(serviceFile.content.includes('prefs.getBoolean("hardware_accel", true)'));
+  assert.ok(serviceFile.content.includes('CookieManager.getInstance().setAcceptCookie(false)'));
+  assert.ok(serviceFile.content.includes('markWebViewHidden'));
+
+  assert.ok(sanitizerFile);
+  assert.ok(sanitizerFile.content.includes("window.addEventListener('vellum:visibility'"));
 
   assert.ok(mainActivity);
   assert.ok(mainActivity.content.includes('OpenableColumns.DISPLAY_NAME'));
@@ -111,6 +117,8 @@ test('generated Android app preserves filenames, supports delete, and configures
   assert.ok(mainActivity.content.includes('Icons.Outlined.Delete'));
   assert.ok(mainActivity.content.includes('Delete wallpaper?'));
   assert.ok(mainActivity.content.includes('SystemBarStyle.light'));
+  assert.ok(mainActivity.content.includes('LifecycleEventObserver'));
+  assert.ok(mainActivity.content.includes('prefs.getBoolean("hardware_accel", true)'));
   assert.ok(mainActivity.content.includes('.commit()'));
 
   assert.ok(appGradle);

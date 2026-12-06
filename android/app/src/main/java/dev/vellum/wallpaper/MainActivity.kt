@@ -16,6 +16,9 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.LifecycleOwner
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -187,7 +190,7 @@ private fun VellumStudioScreen(
         mutableStateOf(prefs.getBoolean("strict_csp", true))
     }
     var hardwareAccel by remember {
-        mutableStateOf(prefs.getBoolean("hardware_accel", false))
+        mutableStateOf(prefs.getBoolean("hardware_accel", true))
     }
 
     val selectedEntry = entries.firstOrNull { it.fileName == selectedFileName } ?: entries.firstOrNull()
@@ -702,8 +705,8 @@ private fun VellumStudioScreen(
                                     )
                                     HorizontalDivider(color = Hairline, modifier = Modifier.padding(horizontal = 18.dp))
                                     EngineToggleRow(
-                                        title = "GPU WebGL Mode",
-                                        subtitle = "Use hardware layer (turn off if wallpaper appears blank on your ROM)",
+                                        title = "Hardware GPU Acceleration",
+                                        subtitle = "Silky 60/120fps WebGL & lower CPU battery draw (turn off only if your ROM renders blank)",
                                         checked = hardwareAccel,
                                         onCheckedChange = {
                                             hardwareAccel = it
@@ -927,12 +930,47 @@ private fun LiveHtmlWebView(
 ) {
     key(fileName, fpsCap, blockNetwork, strictCsp) {
         var webViewRef by remember { mutableStateOf<WebView?>(null) }
+        var isVisible by remember { mutableStateOf(false) }
 
-        DisposableEffect(Unit) {
+        DisposableEffect(context) {
+            val lifecycle = (context as? LifecycleOwner)?.lifecycle
+            val observer = LifecycleEventObserver { _, event ->
+                val wv = webViewRef ?: return@LifecycleEventObserver
+                when (event) {
+                    Lifecycle.Event.ON_RESUME -> {
+                        if (!isVisible) {
+                            isVisible = true
+                            HtmlWallpaperService.markWebViewVisible(wv)
+                        }
+                        wv.evaluateJavascript(
+                            "window.dispatchEvent(new CustomEvent('vellum:visibility',{detail:{visible:true}}));",
+                            null
+                        )
+                    }
+                    Lifecycle.Event.ON_PAUSE -> {
+                        wv.evaluateJavascript(
+                            "window.dispatchEvent(new CustomEvent('vellum:visibility',{detail:{visible:false}}));",
+                            null
+                        )
+                        if (isVisible) {
+                            isVisible = false
+                            HtmlWallpaperService.markWebViewHidden(wv, pauseTimersIfIdle = true)
+                        }
+                    }
+                    else -> Unit
+                }
+            }
+            lifecycle?.addObserver(observer)
             onDispose {
+                lifecycle?.removeObserver(observer)
                 webViewRef?.apply {
+                    if (isVisible) {
+                        isVisible = false
+                        HtmlWallpaperService.markWebViewHidden(this, pauseTimersIfIdle = true)
+                    }
                     stopLoading()
                     loadUrl("about:blank")
+                    (parent as? ViewGroup)?.removeView(this)
                     destroy()
                 }
                 webViewRef = null
@@ -948,6 +986,10 @@ private fun LiveHtmlWebView(
                         ViewGroup.LayoutParams.MATCH_PARENT
                     )
                     webViewRef = this
+                    if (!isVisible) {
+                        isVisible = true
+                        HtmlWallpaperService.markWebViewVisible(this)
+                    }
                     val rawHtml = HtmlWallpaperService.readWallpaperHtml(ctx, fileName)
                     val hardened = SecuritySanitizer.wrapWithPolicy(
                         rawHtml = rawHtml,

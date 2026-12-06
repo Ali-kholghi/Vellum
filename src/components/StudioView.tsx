@@ -26,6 +26,7 @@ interface StudioViewProps {
   policy: SecurityPolicy;
   androidConfig: AndroidBuildConfig;
   onSelectWallpaper: (id: string) => void;
+  onDeleteWallpaper: (id: string) => void;
   onSetDefaultWallpaper: (id: string) => void;
   onUpdateWallpaperHtml: (id: string, html: string) => void;
   onChangeFpsCap: (fps: FpsCap) => void;
@@ -41,6 +42,7 @@ export function StudioView({
   policy,
   androidConfig,
   onSelectWallpaper,
+  onDeleteWallpaper,
   onSetDefaultWallpaper,
   onUpdateWallpaperHtml,
   onChangeFpsCap,
@@ -103,6 +105,7 @@ export function StudioView({
             fpsCap={policy.defaultFpsCap}
             initialMode="home"
             onSelectWallpaper={onSelectWallpaper}
+            onDeleteWallpaper={onDeleteWallpaper}
             onSetDefaultWallpaper={onSetDefaultWallpaper}
             onOpenUpload={onOpenUpload}
             onChangeFpsCap={onChangeFpsCap}

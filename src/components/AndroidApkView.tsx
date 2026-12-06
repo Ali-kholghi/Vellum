@@ -31,6 +31,7 @@ interface AndroidApkViewProps {
   activeDefaultId: string;
   onChangeConfig: (patch: Partial<AndroidBuildConfig>) => void;
   onSelectWallpaper: (id: string) => void;
+  onDeleteWallpaper: (id: string) => void;
   onSetDefaultWallpaper: (id: string) => void;
   onOpenUpload: () => void;
   onChangeFpsCap: (fps: FpsCap) => void;
@@ -45,6 +46,7 @@ export function AndroidApkView({
   activeDefaultId,
   onChangeConfig,
   onSelectWallpaper,
+  onDeleteWallpaper,
   onSetDefaultWallpaper,
   onOpenUpload,
   onChangeFpsCap,
@@ -179,7 +181,7 @@ git push -u origin main`;
               Interactive Android APK UI (Jetpack Compose)
             </p>
             <p className="mt-0.5 text-[11px] text-[#6B727A]">
-              Tap wallpapers, open Settings, or press Set Live Wallpaper
+              Preview live HTML, open Fullscreen or Engine, or Set Live Wallpaper
             </p>
           </div>
           <PhonePreview
@@ -191,6 +193,7 @@ git push -u origin main`;
             fpsCap={policy.defaultFpsCap}
             initialMode="app"
             onSelectWallpaper={onSelectWallpaper}
+            onDeleteWallpaper={onDeleteWallpaper}
             onSetDefaultWallpaper={onSetDefaultWallpaper}
             onOpenUpload={onOpenUpload}
             onChangeFpsCap={onChangeFpsCap}

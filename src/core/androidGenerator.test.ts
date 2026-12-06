@@ -87,3 +87,33 @@ test('generateAndroidProjectFiles propagates package ID, security policy, and bu
   assert.ok(workflowFile.content.includes('apksigner" verify --verbose'));
   assert.equal(bundledAssets.length, BUILTIN_WALLPAPERS.length);
 });
+
+test('generated Android app preserves filenames, supports delete, and configures fullscreen WebView Presentation', () => {
+  const files = generateAndroidProjectFiles(
+    DEFAULT_ANDROID_CONFIG,
+    DEFAULT_SECURITY_POLICY,
+    BUILTIN_WALLPAPERS
+  );
+  const serviceFile = files.find((f) => f.path.endsWith('HtmlWallpaperService.kt'));
+  const mainActivity = files.find((f) => f.path.endsWith('MainActivity.kt'));
+  const appGradle = files.find((f) => f.path === 'app/build.gradle.kts');
+
+  assert.ok(serviceFile);
+  assert.ok(serviceFile.content.includes('Theme_Black_NoTitleBar_Fullscreen'));
+  assert.ok(serviceFile.content.includes('setLayout(widthPx, heightPx)'));
+  assert.ok(serviceFile.content.includes('VIRTUAL_DISPLAY_FLAG_PRESENTATION'));
+  assert.ok(serviceFile.content.includes('View.LAYER_TYPE_SOFTWARE'));
+  assert.ok(serviceFile.content.includes('hardware_accel'));
+
+  assert.ok(mainActivity);
+  assert.ok(mainActivity.content.includes('OpenableColumns.DISPLAY_NAME'));
+  assert.ok(mainActivity.content.includes('resolveUniqueFileName'));
+  assert.ok(mainActivity.content.includes('Icons.Outlined.Delete'));
+  assert.ok(mainActivity.content.includes('Delete wallpaper?'));
+  assert.ok(mainActivity.content.includes('SystemBarStyle.light'));
+  assert.ok(mainActivity.content.includes('.commit()'));
+
+  assert.ok(appGradle);
+  assert.ok(appGradle.content.includes('androidx.compose.material:material-icons-core'));
+});
+

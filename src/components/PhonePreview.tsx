@@ -36,6 +36,7 @@ interface PhonePreviewProps {
   fpsCap: FpsCap;
   initialMode?: ScreenMode;
   onSelectWallpaper: (id: string) => void;
+  onDeleteWallpaper: (id: string) => void;
   onSetDefaultWallpaper: (id: string) => void;
   onOpenUpload: () => void;
   onChangeFpsCap: (fps: FpsCap) => void;
@@ -51,6 +52,7 @@ export function PhonePreview({
   fpsCap,
   initialMode = 'home',
   onSelectWallpaper,
+  onDeleteWallpaper,
   onSetDefaultWallpaper,
   onOpenUpload,
   onChangeFpsCap,
@@ -160,6 +162,7 @@ export function PhonePreview({
               policy={policy}
               androidConfig={androidConfig}
               onSelectWallpaper={onSelectWallpaper}
+              onDeleteWallpaper={onDeleteWallpaper}
               onApplyLiveWallpaper={(id, target) => {
                 onSelectWallpaper(id);
                 onSetDefaultWallpaper(id);

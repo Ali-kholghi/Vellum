@@ -121,6 +121,7 @@ export default function App() {
             policy={policy}
             androidConfig={androidConfig}
             onSelectWallpaper={setSelectedStudioId}
+            onDeleteWallpaper={handleDeleteWallpaper}
             onSetDefaultWallpaper={setActiveDefaultId}
             onUpdateWallpaperHtml={handleUpdateWallpaperHtml}
             onChangeFpsCap={handleChangeFpsCap}
@@ -167,6 +168,7 @@ export default function App() {
             activeDefaultId={activeDefaultId}
             onChangeConfig={handleChangeAndroidConfig}
             onSelectWallpaper={setSelectedStudioId}
+            onDeleteWallpaper={handleDeleteWallpaper}
             onSetDefaultWallpaper={setActiveDefaultId}
             onOpenUpload={() => setUploadOpen(true)}
             onChangeFpsCap={handleChangeFpsCap}

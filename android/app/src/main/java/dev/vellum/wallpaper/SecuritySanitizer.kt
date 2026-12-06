@@ -33,27 +33,33 @@ object SecuritySanitizer {
         return ValidationResult.Valid
     }
 
-    fun wrapWithPolicy(rawHtml: String, fpsCap: Int = 60): String {
-        val cspMeta = if (ENFORCE_STRICT_CSP || BLOCK_EXTERNAL_NETWORK) {
-            """<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' blob:; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none';">"""
+    fun wrapWithPolicy(
+        rawHtml: String,
+        fpsCap: Int = 60,
+        enforceStrictCsp: Boolean = ENFORCE_STRICT_CSP,
+        blockExternalNetwork: Boolean = BLOCK_EXTERNAL_NETWORK
+    ): String {
+        val cspMeta = if (enforceStrictCsp || blockExternalNetwork) {
+            """<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' blob:; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data:; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none';">"""
         } else {
             ""
         }
 
-        val fpsShim = """
+        val runtimeShim = """
             <script>
             (function(){
               var cap = $fpsCap;
-              if (cap >= 120) return;
-              var orig = window.requestAnimationFrame.bind(window);
-              var last = 0, min = (1000 / cap) - 1;
-              window.requestAnimationFrame = function(cb){
-                return orig(function step(ts){
-                  if (ts - last < min) { orig(step); return; }
-                  last = ts;
-                  cb(ts);
-                });
-              };
+              if (cap < 120) {
+                var orig = window.requestAnimationFrame.bind(window);
+                var last = 0, min = (1000 / cap) - 1;
+                window.requestAnimationFrame = function(cb){
+                  return orig(function step(ts){
+                    if (ts !== last && ts - last < min) { orig(step); return; }
+                    last = ts;
+                    cb(ts);
+                  });
+                };
+              }
             })();
             </script>
         """.trimIndent()
@@ -62,16 +68,16 @@ object SecuritySanitizer {
         val match = headRegex.find(rawHtml)
         return if (match != null) {
             val insertAt = match.range.last + 1
-            buildString(rawHtml.length + cspMeta.length + fpsShim.length + 4) {
+            buildString(rawHtml.length + cspMeta.length + runtimeShim.length + 4) {
                 append(rawHtml, 0, insertAt)
                 append('\n')
                 append(cspMeta)
                 append('\n')
-                append(fpsShim)
+                append(runtimeShim)
                 append(rawHtml, insertAt, rawHtml.length)
             }
         } else {
-            "<!doctype html><html><head>$cspMeta$fpsShim</head><body>$rawHtml</body></html>"
+            "<!doctype html><html><head>$cspMeta$runtimeShim</head><body>$rawHtml</body></html>"
         }
     }
 }

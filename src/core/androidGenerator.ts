@@ -100,6 +100,8 @@ class HtmlWallpaperService : WallpaperService() {
         private var virtualDisplay: VirtualDisplay? = null
         private var presentation: WallpaperPresentation? = null
         private var webView: WebView? = null
+        private var loadedFileName: String? = null
+        private var loadedFpsCap: Int = ${policy.defaultFpsCap}
         private var currentWidth = 1080
         private var currentHeight = 2400
 
@@ -124,6 +126,14 @@ class HtmlWallpaperService : WallpaperService() {
         override fun onVisibilityChanged(visible: Boolean) {
             super.onVisibilityChanged(visible)
             val view = webView ?: return
+            if (visible) {
+                val prefs = getSharedPreferences("vellum_prefs", Context.MODE_PRIVATE)
+                val targetFile = prefs.getString("active_wallpaper", "${slugifyFileName(bundled[0]?.name || 'kinetic-silk')}.html")
+                val targetFps = prefs.getInt("fps_cap", ${policy.defaultFpsCap})
+                if (targetFile != loadedFileName || targetFps != loadedFpsCap) {
+                    loadActiveWallpaper(view)
+                }
+            }
             ${
               policy.suspendWhenHidden
                 ? `if (visible) {
@@ -173,6 +183,11 @@ class HtmlWallpaperService : WallpaperService() {
             teardownRenderer()
         }
 
+        override fun onDestroy() {
+            teardownRenderer()
+            super.onDestroy()
+        }
+
         private fun setupRenderer(holder: SurfaceHolder) {
             teardownRenderer()
             val dm = getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
@@ -199,6 +214,9 @@ class HtmlWallpaperService : WallpaperService() {
             val prefs = getSharedPreferences("vellum_prefs", Context.MODE_PRIVATE)
             val activeFileName = prefs.getString("active_wallpaper", "${slugifyFileName(bundled[0]?.name || 'kinetic-silk')}.html")
                 ?: "${slugifyFileName(bundled[0]?.name || 'kinetic-silk')}.html"
+            val fpsCap = prefs.getInt("fps_cap", ${policy.defaultFpsCap})
+            loadedFileName = activeFileName
+            loadedFpsCap = fpsCap
 
             val userFile = File(filesDir, "wallpapers/\$activeFileName")
             val rawHtml = when {
@@ -218,7 +236,7 @@ class HtmlWallpaperService : WallpaperService() {
 
             val hardenedHtml = SecuritySanitizer.wrapWithPolicy(
                 rawHtml = rawHtml,
-                fpsCap = ${policy.defaultFpsCap}
+                fpsCap = fpsCap
             )
             view.loadDataWithBaseURL(
                 "https://appassets.androidplatform.net/wallpapers/",
@@ -374,9 +392,17 @@ object SecuritySanitizer {
             </script>
         """.trimIndent()
 
-        return if (rawHtml.contains("<head", ignoreCase = true)) {
-            rawHtml.replaceFirst(Regex("<head([^>]*)>", RegexOption.IGNORE_CASE)) { m ->
-                "\${m.value}\\n\$cspMeta\\n\$fpsShim"
+        val headRegex = Regex("<head([^>]*)>", RegexOption.IGNORE_CASE)
+        val match = headRegex.find(rawHtml)
+        return if (match != null) {
+            val insertAt = match.range.last + 1
+            buildString(rawHtml.length + cspMeta.length + fpsShim.length + 4) {
+                append(rawHtml, 0, insertAt)
+                append('\\n')
+                append(cspMeta)
+                append('\\n')
+                append(fpsShim)
+                append(rawHtml, insertAt, rawHtml.length)
             }
         } else {
             "<!doctype html><html><head>\$cspMeta\$fpsShim</head><body>\$rawHtml</body></html>"
@@ -433,7 +459,9 @@ class MainActivity : ComponentActivity() {
                                 ComponentName(this@MainActivity, HtmlWallpaperService::class.java)
                             )
                         }
-                        startActivity(intent)
+                        runCatching { startActivity(intent) }.onFailure {
+                            startActivity(Intent(WallpaperManager.ACTION_LIVE_WALLPAPER_CHOOSER))
+                        }
                     }
                 )
             }
@@ -477,7 +505,11 @@ fun VellumAppScreen(
                 title = { Text("${appName}", fontWeight = FontWeight.SemiBold) },
                 actions = {
                     FilledTonalButton(
-                        onClick = { htmlPicker.launch(arrayOf("text/html")) }
+                        onClick = {
+                            htmlPicker.launch(
+                                arrayOf("text/html", "text/plain", "application/xhtml+xml")
+                            )
+                        }
                     ) {
                         Text("Import HTML")
                     }
@@ -725,9 +757,11 @@ include(":app")
     {
       path: 'app/proguard-rules.pro',
       language: 'properties',
-      summary: 'R8 keep rules for WallpaperService entry point.',
-      content: `-keep class ${pkg}.HtmlWallpaperService { *; }
+      summary: 'R8 keep rules for WallpaperService and MainActivity entry points.',
+      content: `-keep class ${pkg}.MainActivity { *; }
+-keep class ${pkg}.HtmlWallpaperService { *; }
 -keep class ${pkg}.HtmlWallpaperService$* { *; }
+-dontwarn androidx.webkit.**
 -assumenosideeffects class android.util.Log {
     public static int d(...);
     public static int v(...);
@@ -781,10 +815,12 @@ jobs:
           KEY_ALIAS: \${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: \${{ secrets.KEY_PASSWORD }}
         run: |
-          BUILD_TOOLS_DIR=\$(ls -d "\$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)
+          set -euo pipefail
+          SDK_DIR="\${ANDROID_HOME:-\$ANDROID_SDK_ROOT}"
+          BUILD_TOOLS_DIR=\$(ls -d "\$SDK_DIR"/build-tools/* | sort -V | tail -n 1)
           UNSIGNED="app/build/outputs/apk/release/app-release-unsigned.apk"
           ALIGNED="app-release-aligned.apk"
-          "\$BUILD_TOOLS_DIR/zipalign" -v -p 4 "\$UNSIGNED" "\$ALIGNED"
+          "\$BUILD_TOOLS_DIR/zipalign" -f -p 4 "\$UNSIGNED" "\$ALIGNED"
 
           if [ -n "\$KEYSTORE_BASE64" ]; then
             echo "\$KEYSTORE_BASE64" | base64 -d > release.keystore
@@ -804,6 +840,7 @@ jobs:
               --key-pass pass:vellumrelease \\
               --out ${slugifyFileName(appName)}-latest.apk "\$ALIGNED"
           fi
+          "\$BUILD_TOOLS_DIR/apksigner" verify --verbose ${slugifyFileName(appName)}-latest.apk
           cp ${slugifyFileName(appName)}-latest.apk ${slugifyFileName(appName)}-v${config.versionName}.apk
 
       - name: Generate SHA-256 verification checksum
@@ -814,7 +851,8 @@ jobs:
         with:
           tag_name: \${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v${config.versionName}' }}
           name: "${appName} v${config.versionName}"
-          make_latest: true
+          make_latest: 'true'
+          fail_on_unmatched_files: true
           files: |
             ${slugifyFileName(appName)}-latest.apk
             ${slugifyFileName(appName)}-v${config.versionName}.apk

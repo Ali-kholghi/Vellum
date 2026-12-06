@@ -41,7 +41,9 @@ class MainActivity : ComponentActivity() {
                                 ComponentName(this@MainActivity, HtmlWallpaperService::class.java)
                             )
                         }
-                        startActivity(intent)
+                        runCatching { startActivity(intent) }.onFailure {
+                            startActivity(Intent(WallpaperManager.ACTION_LIVE_WALLPAPER_CHOOSER))
+                        }
                     }
                 )
             }
@@ -85,7 +87,11 @@ fun VellumAppScreen(
                 title = { Text("Vellum", fontWeight = FontWeight.SemiBold) },
                 actions = {
                     FilledTonalButton(
-                        onClick = { htmlPicker.launch(arrayOf("text/html")) }
+                        onClick = {
+                            htmlPicker.launch(
+                                arrayOf("text/html", "text/plain", "application/xhtml+xml")
+                            )
+                        }
                     ) {
                         Text("Import HTML")
                     }

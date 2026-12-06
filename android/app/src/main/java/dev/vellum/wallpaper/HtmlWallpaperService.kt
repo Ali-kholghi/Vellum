@@ -32,6 +32,8 @@ class HtmlWallpaperService : WallpaperService() {
         private var virtualDisplay: VirtualDisplay? = null
         private var presentation: WallpaperPresentation? = null
         private var webView: WebView? = null
+        private var loadedFileName: String? = null
+        private var loadedFpsCap: Int = 60
         private var currentWidth = 1080
         private var currentHeight = 2400
 
@@ -56,6 +58,14 @@ class HtmlWallpaperService : WallpaperService() {
         override fun onVisibilityChanged(visible: Boolean) {
             super.onVisibilityChanged(visible)
             val view = webView ?: return
+            if (visible) {
+                val prefs = getSharedPreferences("vellum_prefs", Context.MODE_PRIVATE)
+                val targetFile = prefs.getString("active_wallpaper", "kinetic-silk.html")
+                val targetFps = prefs.getInt("fps_cap", 60)
+                if (targetFile != loadedFileName || targetFps != loadedFpsCap) {
+                    loadActiveWallpaper(view)
+                }
+            }
             if (visible) {
                 view.onResume()
                 view.resumeTimers()
@@ -98,6 +108,11 @@ class HtmlWallpaperService : WallpaperService() {
             teardownRenderer()
         }
 
+        override fun onDestroy() {
+            teardownRenderer()
+            super.onDestroy()
+        }
+
         private fun setupRenderer(holder: SurfaceHolder) {
             teardownRenderer()
             val dm = getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
@@ -124,6 +139,9 @@ class HtmlWallpaperService : WallpaperService() {
             val prefs = getSharedPreferences("vellum_prefs", Context.MODE_PRIVATE)
             val activeFileName = prefs.getString("active_wallpaper", "kinetic-silk.html")
                 ?: "kinetic-silk.html"
+            val fpsCap = prefs.getInt("fps_cap", 60)
+            loadedFileName = activeFileName
+            loadedFpsCap = fpsCap
 
             val userFile = File(filesDir, "wallpapers/$activeFileName")
             val rawHtml = when {
@@ -143,7 +161,7 @@ class HtmlWallpaperService : WallpaperService() {
 
             val hardenedHtml = SecuritySanitizer.wrapWithPolicy(
                 rawHtml = rawHtml,
-                fpsCap = 60
+                fpsCap = fpsCap
             )
             view.loadDataWithBaseURL(
                 "https://appassets.androidplatform.net/wallpapers/",

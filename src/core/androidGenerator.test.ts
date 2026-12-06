@@ -69,10 +69,12 @@ test('generateAndroidProjectFiles propagates package ID, security policy, and bu
 
   assert.ok(serviceFile, 'Expected Kotlin WallpaperService under custom package path');
   assert.ok(serviceFile.content.includes('package com.studio.aurawall'));
-  assert.ok(serviceFile.content.includes('fpsCap = 30'));
+  assert.ok(serviceFile.content.includes('prefs.getInt("fps_cap", 30)'));
 
   assert.ok(sanitizerFile);
   assert.ok(sanitizerFile.content.includes('MAX_BYTES: Long = 262144L'));
+  assert.ok(sanitizerFile.content.includes('headRegex.find(rawHtml)'));
+  assert.equal(sanitizerFile.content.includes('replaceFirst('), false);
 
   assert.ok(gradleProps, 'Expected gradle.properties to be generated');
   assert.ok(gradleProps.content.includes('android.useAndroidX=true'));
@@ -82,6 +84,6 @@ test('generateAndroidProjectFiles propagates package ID, security policy, and bu
 
   assert.ok(workflowFile);
   assert.ok(workflowFile.content.includes('aurawall-latest.apk'));
-  assert.ok(workflowFile.content.includes('apksigner'));
+  assert.ok(workflowFile.content.includes('apksigner" verify --verbose'));
   assert.equal(bundledAssets.length, BUILTIN_WALLPAPERS.length);
 });

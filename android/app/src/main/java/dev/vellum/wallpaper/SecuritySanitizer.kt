@@ -58,9 +58,17 @@ object SecuritySanitizer {
             </script>
         """.trimIndent()
 
-        return if (rawHtml.contains("<head", ignoreCase = true)) {
-            rawHtml.replaceFirst(Regex("<head([^>]*)>", RegexOption.IGNORE_CASE)) { m ->
-                "${m.value}\n$cspMeta\n$fpsShim"
+        val headRegex = Regex("<head([^>]*)>", RegexOption.IGNORE_CASE)
+        val match = headRegex.find(rawHtml)
+        return if (match != null) {
+            val insertAt = match.range.last + 1
+            buildString(rawHtml.length + cspMeta.length + fpsShim.length + 4) {
+                append(rawHtml, 0, insertAt)
+                append('\n')
+                append(cspMeta)
+                append('\n')
+                append(fpsShim)
+                append(rawHtml, insertAt, rawHtml.length)
             }
         } else {
             "<!doctype html><html><head>$cspMeta$fpsShim</head><body>$rawHtml</body></html>"

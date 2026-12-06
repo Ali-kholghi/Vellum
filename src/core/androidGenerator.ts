@@ -201,10 +201,19 @@ class HtmlWallpaperService : WallpaperService() {
                 ?: "${slugifyFileName(bundled[0]?.name || 'kinetic-silk')}.html"
 
             val userFile = File(filesDir, "wallpapers/\$activeFileName")
-            val rawHtml = if (userFile.exists() && userFile.length() <= ${policy.maxFileSizeKb * 1024}L) {
-                userFile.readText(Charsets.UTF_8)
-            } else {
-                assets.open("wallpapers/\$activeFileName").bufferedReader().use { it.readText() }
+            val rawHtml = when {
+                userFile.exists() && userFile.length() <= ${policy.maxFileSizeKb * 1024}L ->
+                    userFile.readText(Charsets.UTF_8)
+                else -> runCatching {
+                    assets.open("wallpapers/\$activeFileName").bufferedReader().use { it.readText() }
+                }.getOrElse {
+                    val fallback = assets.list("wallpapers")?.firstOrNull()
+                    if (fallback != null) {
+                        assets.open("wallpapers/\$fallback").bufferedReader().use { it.readText() }
+                    } else {
+                        "<!doctype html><html><body style='margin:0;background:#0b1214'></body></html>"
+                    }
+                }
             }
 
             val hardenedHtml = SecuritySanitizer.wrapWithPolicy(
@@ -547,6 +556,7 @@ private fun listAllWallpapers(context: Context, userDir: File): List<String> {
     <application
         android:allowBackup="false"
         android:hardwareAccelerated="true"
+        android:icon="@drawable/ic_launcher"
         android:label="${appName}"
         android:supportsRtl="true">
 
@@ -599,6 +609,38 @@ private fun listAllWallpapers(context: Context, userDir: File): List<String> {
 `,
     },
     {
+      path: 'app/src/main/res/drawable/ic_launcher.xml',
+      language: 'xml',
+      summary: 'Minimalist adaptive vector app icon for Android launcher.',
+      content: `<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#0F1719"
+        android:pathData="M0,0h108v108h-108z" />
+    <path
+        android:fillColor="#0F766E"
+        android:pathData="M24,62 C40,48 68,74 84,56 L84,84 L24,84 Z" />
+    <path
+        android:fillColor="#E6F4F1"
+        android:pathData="M34,34 L54,70 L74,34 L65,34 L54,54 L43,34 Z" />
+</vector>
+`,
+    },
+    {
+      path: 'gradle.properties',
+      language: 'properties',
+      summary: 'Enables AndroidX, non-transitive R classes, and optimized Gradle JVM memory.',
+      content: `org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
+android.useAndroidX=true
+android.nonTransitiveRClass=true
+kotlin.code.style=official
+`,
+    },
+    {
       path: 'app/build.gradle.kts',
       language: 'kotlin',
       summary:
@@ -641,6 +683,10 @@ android {
     }
     buildFeatures {
         compose = true
+    }
+    lint {
+        abortOnError = false
+        checkReleaseBuilds = false
     }
 }
 

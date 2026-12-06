@@ -126,10 +126,19 @@ class HtmlWallpaperService : WallpaperService() {
                 ?: "kinetic-silk.html"
 
             val userFile = File(filesDir, "wallpapers/$activeFileName")
-            val rawHtml = if (userFile.exists() && userFile.length() <= 524288L) {
-                userFile.readText(Charsets.UTF_8)
-            } else {
-                assets.open("wallpapers/$activeFileName").bufferedReader().use { it.readText() }
+            val rawHtml = when {
+                userFile.exists() && userFile.length() <= 524288L ->
+                    userFile.readText(Charsets.UTF_8)
+                else -> runCatching {
+                    assets.open("wallpapers/$activeFileName").bufferedReader().use { it.readText() }
+                }.getOrElse {
+                    val fallback = assets.list("wallpapers")?.firstOrNull()
+                    if (fallback != null) {
+                        assets.open("wallpapers/$fallback").bufferedReader().use { it.readText() }
+                    } else {
+                        "<!doctype html><html><body style='margin:0;background:#0b1214'></body></html>"
+                    }
+                }
             }
 
             val hardenedHtml = SecuritySanitizer.wrapWithPolicy(

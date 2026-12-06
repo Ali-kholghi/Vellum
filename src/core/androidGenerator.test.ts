@@ -63,6 +63,7 @@ test('generateAndroidProjectFiles propagates package ID, security policy, and bu
     f.path.endsWith('com/studio/aurawall/SecuritySanitizer.kt')
   );
   const manifestFile = files.find((f) => f.path === 'app/src/main/AndroidManifest.xml');
+  const gradleProps = files.find((f) => f.path === 'gradle.properties');
   const workflowFile = files.find((f) => f.path === '.github/workflows/release-apk.yml');
   const bundledAssets = files.filter((f) => f.path.startsWith('app/src/main/assets/wallpapers/'));
 
@@ -72,6 +73,9 @@ test('generateAndroidProjectFiles propagates package ID, security policy, and bu
 
   assert.ok(sanitizerFile);
   assert.ok(sanitizerFile.content.includes('MAX_BYTES: Long = 262144L'));
+
+  assert.ok(gradleProps, 'Expected gradle.properties to be generated');
+  assert.ok(gradleProps.content.includes('android.useAndroidX=true'));
 
   assert.ok(manifestFile);
   assert.equal(manifestFile.content.includes('uses-permission'), false);

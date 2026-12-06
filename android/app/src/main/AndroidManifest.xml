@@ -9,6 +9,7 @@
     <application
         android:allowBackup="false"
         android:hardwareAccelerated="true"
+        android:icon="@drawable/ic_launcher"
         android:label="Vellum"
         android:supportsRtl="true">
 

@@ -1,0 +1,6 @@
+{
+  "name": "Vellum — Interactive HTML Live Wallpaper Studio for Android",
+  "description": "Lightweight, sandboxed interactive HTML live wallpaper studio and native Android APK repository builder for GitHub Releases.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

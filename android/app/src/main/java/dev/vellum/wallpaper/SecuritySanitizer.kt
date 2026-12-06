@@ -1,0 +1,69 @@
+package dev.vellum.wallpaper
+
+/**
+ * Deterministic pre-load sanitizer for imported interactive HTML wallpapers.
+ * Enforces file size limits, strict Content-Security-Policy, and FPS throttling.
+ */
+object SecuritySanitizer {
+
+    const val MAX_BYTES: Long = 524288L
+    const val BLOCK_EXTERNAL_NETWORK: Boolean = true
+    const val ENFORCE_STRICT_CSP: Boolean = true
+    const val BLOCK_DYNAMIC_EVAL: Boolean = true
+
+    private val EVAL_REGEX = Regex("""\b(eval\s*\(|new\s+Function\s*\()""")
+
+    sealed class ValidationResult {
+        data object Valid : ValidationResult()
+        data class Rejected(val reason: String) : ValidationResult()
+    }
+
+    fun validate(html: String): ValidationResult {
+        val bytes = html.toByteArray(Charsets.UTF_8).size.toLong()
+        if (bytes > MAX_BYTES) {
+            return ValidationResult.Rejected(
+                "Wallpaper exceeds ${MAX_BYTES / 1024} KB limit."
+            )
+        }
+        if (BLOCK_DYNAMIC_EVAL && EVAL_REGEX.containsMatchIn(html)) {
+            return ValidationResult.Rejected(
+                "Dynamic eval() / Function() execution is blocked by security policy."
+            )
+        }
+        return ValidationResult.Valid
+    }
+
+    fun wrapWithPolicy(rawHtml: String, fpsCap: Int = 60): String {
+        val cspMeta = if (ENFORCE_STRICT_CSP || BLOCK_EXTERNAL_NETWORK) {
+            """<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' blob:; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none';">"""
+        } else {
+            ""
+        }
+
+        val fpsShim = """
+            <script>
+            (function(){
+              var cap = $fpsCap;
+              if (cap >= 120) return;
+              var orig = window.requestAnimationFrame.bind(window);
+              var last = 0, min = (1000 / cap) - 1;
+              window.requestAnimationFrame = function(cb){
+                return orig(function step(ts){
+                  if (ts - last < min) { orig(step); return; }
+                  last = ts;
+                  cb(ts);
+                });
+              };
+            })();
+            </script>
+        """.trimIndent()
+
+        return if (rawHtml.contains("<head", ignoreCase = true)) {
+            rawHtml.replaceFirst(Regex("<head([^>]*)>", RegexOption.IGNORE_CASE)) { m ->
+                "${m.value}\n$cspMeta\n$fpsShim"
+            }
+        } else {
+            "<!doctype html><html><head>$cspMeta$fpsShim</head><body>$rawHtml</body></html>"
+        }
+    }
+}

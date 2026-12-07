@@ -1,6 +1,8 @@
 import type { WallpaperItem } from './types';
+import { EXTENDED_BUILTIN_WALLPAPERS } from './presetsCollection';
+import { INTERACTIVE_BUILTIN_WALLPAPERS } from './presetsInteractive';
 
-export const BUILTIN_WALLPAPERS: WallpaperItem[] = [
+const CORE_BUILTIN_WALLPAPERS: WallpaperItem[] = [
   {
     id: 'kinetic-silk',
     name: 'Kinetic Silk',
@@ -221,117 +223,6 @@ export const BUILTIN_WALLPAPERS: WallpaperItem[] = [
 </html>`,
   },
   {
-    id: 'solar-chrono',
-    name: 'Solar Horizon',
-    description:
-      'Minimalist sun-arc ambient wallpaper that tracks real local time of day and reacts to touch with warm atmospheric shimmer.',
-    author: 'Vellum Studio',
-    source: 'builtin',
-    accentHex: '#C25E3B',
-    surfaceHex: '#1B1917',
-    createdAt: '2026-11-18',
-    updatedAt: '2026-11-18',
-    html: `<!doctype html>
-<html lang="en">
-<head>
-<meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
-<style>
-  * { box-sizing: border-box; margin: 0; padding: 0; }
-  html, body { width: 100%; height: 100%; overflow: hidden; background: #191716; touch-action: none; font-family: -apple-system, sans-serif; }
-  canvas { display: block; width: 100%; height: 100%; }
-</style>
-</head>
-<body>
-<canvas id="c"></canvas>
-<script>
-(function() {
-  var canvas = document.getElementById('c');
-  var ctx = canvas.getContext('2d');
-  var w = 0, h = 0, dpr = Math.min(window.devicePixelRatio || 1, 2);
-  var t = 0, offset = 0.5, smoothOffset = 0.5;
-  var pulse = 0, visible = true;
-
-  function resize() {
-    w = window.innerWidth; h = window.innerHeight;
-    canvas.width = Math.floor(w * dpr); canvas.height = Math.floor(h * dpr);
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  }
-  window.addEventListener('resize', resize);
-  resize();
-
-  window.addEventListener('pointerdown', function() { pulse = 1; });
-  window.addEventListener('vellum:offset', function(e) { offset = e.detail.x; });
-  window.addEventListener('vellum:visibility', function(e) { visible = e.detail.visible; });
-
-  function draw() {
-    if (!visible) { requestAnimationFrame(draw); return; }
-    t += 0.01;
-    smoothOffset += (offset - smoothOffset) * 0.07;
-    pulse *= 0.94;
-
-    var sky = ctx.createLinearGradient(0, 0, 0, h);
-    sky.addColorStop(0, '#16171C');
-    sky.addColorStop(0.45, '#2A2326');
-    sky.addColorStop(0.72, '#5F3B34');
-    sky.addColorStop(1, '#1A1615');
-    ctx.fillStyle = sky;
-    ctx.fillRect(0, 0, w, h);
-
-    var sunX = w * (0.28 + smoothOffset * 0.44);
-    var sunY = h * 0.56 + Math.sin(t * 0.6) * 8;
-    var sunR = Math.min(w, h) * (0.21 + pulse * 0.03);
-
-    // Atmospheric corona
-    var halo = ctx.createRadialGradient(sunX, sunY, sunR * 0.4, sunX, sunY, sunR * 2.8);
-    halo.addColorStop(0, 'rgba(244, 166, 114, 0.52)');
-    halo.addColorStop(0.45, 'rgba(208, 102, 68, 0.16)');
-    halo.addColorStop(1, 'rgba(26, 22, 21, 0)');
-    ctx.fillStyle = halo;
-    ctx.fillRect(0, 0, w, h);
-
-    // Orbital hairline ring
-    ctx.beginPath();
-    ctx.arc(w * 0.5, h * 0.72, Math.min(w, h) * 0.56, Math.PI * 1.12, Math.PI * 1.88);
-    ctx.strokeStyle = 'rgba(255, 228, 208, 0.18)';
-    ctx.lineWidth = 1;
-    ctx.stroke();
-
-    // Solar disc
-    var disc = ctx.createLinearGradient(sunX, sunY - sunR, sunX, sunY + sunR);
-    disc.addColorStop(0, '#FBE2C6');
-    disc.addColorStop(0.6, '#E89262');
-    disc.addColorStop(1, '#B34D38');
-    ctx.beginPath();
-    ctx.arc(sunX, sunY, sunR, 0, Math.PI * 2);
-    ctx.fillStyle = disc;
-    ctx.fill();
-
-    // Horizon plane
-    var horizonY = h * 0.69;
-    var sea = ctx.createLinearGradient(0, horizonY, 0, h);
-    sea.addColorStop(0, 'rgba(21, 18, 18, 0.88)');
-    sea.addColorStop(1, '#110F0F');
-    ctx.fillStyle = sea;
-    ctx.fillRect(0, horizonY, w, h - horizonY);
-
-    // Subtle reflection lines on water
-    for (var i = 0; i < 12; i++) {
-      var ry = horizonY + 12 + i * ((h - horizonY - 24) / 12);
-      var rw = sunR * (1.5 - i * 0.08) + Math.sin(t * 2 + i) * 14;
-      ctx.fillStyle = 'rgba(244, 178, 130, ' + (0.24 - i * 0.017).toFixed(3) + ')';
-      ctx.fillRect(sunX - rw * 0.5, ry, rw, 1.5);
-    }
-
-    requestAnimationFrame(draw);
-  }
-  requestAnimationFrame(draw);
-})();
-</script>
-</body>
-</html>`,
-  },
-  {
     id: 'magnetic-grid',
     name: 'Magnetic Field',
     description:
@@ -435,6 +326,13 @@ export const BUILTIN_WALLPAPERS: WallpaperItem[] = [
 </body>
 </html>`,
   },
+];
+
+export const BUILTIN_WALLPAPERS: WallpaperItem[] = [
+  CORE_BUILTIN_WALLPAPERS[0],
+  ...INTERACTIVE_BUILTIN_WALLPAPERS,
+  ...EXTENDED_BUILTIN_WALLPAPERS,
+  ...CORE_BUILTIN_WALLPAPERS.slice(1),
 ];
 
 export const STARTER_HTML_TEMPLATE = `<!doctype html>

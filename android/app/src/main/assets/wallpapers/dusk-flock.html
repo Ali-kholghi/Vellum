@@ -1,0 +1,343 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: #161d2d; touch-action: none; }
+  canvas { display: block; width: 100%; height: 100%; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+(function() {
+  var canvas = document.getElementById('c');
+  var ctx = canvas.getContext('2d');
+  var w = 0, h = 0, dpr = Math.min(window.devicePixelRatio || 1, 2);
+  var visible = true, t = 0;
+  var offsetX = 0.5, targetOffset = 0.5;
+  var birds = [], feathers = [], pulses = [], clouds = [];
+
+  function spawnBird(fromEdge) {
+    var dir = Math.random() < 0.5 ? 1 : -1;
+    var depth = 0.58 + Math.random() * 0.72;
+    return {
+      x: fromEdge ? (dir === 1 ? -46 : w + 46) : (Math.random() * w),
+      y: h * (0.14 + Math.random() * 0.50),
+      vx: dir * (0.85 + Math.random() * 0.95) * depth,
+      vy: (Math.random() - 0.5) * 0.14,
+      dir: dir,
+      depth: depth,
+      flap: Math.random() * Math.PI * 2,
+      flapSpeed: 0.13 + Math.random() * 0.06,
+      glideTimer: Math.random() < 0.35 ? (40 + Math.random() * 75) : 0,
+      flapCooldown: 55 + Math.random() * 90,
+      falling: false,
+      rot: 0,
+      vrot: 0,
+      alpha: 1
+    };
+  }
+
+  function initSky() {
+    birds = [];
+    for (var i = 0; i < 10; i++) birds.push(spawnBird(false));
+    clouds = [];
+    for (var c = 0; c < 6; c++) {
+      clouds.push({
+        x: Math.random() * w,
+        y: h * (0.18 + c * 0.095),
+        rx: 75 + Math.random() * 95,
+        ry: 16 + Math.random() * 18,
+        speed: 0.09 + Math.random() * 0.12,
+        alpha: 0.07 + Math.random() * 0.07
+      });
+    }
+    feathers = [];
+    pulses = [];
+  }
+
+  function resize() {
+    w = window.innerWidth;
+    h = window.innerHeight;
+    canvas.width = Math.floor(w * dpr);
+    canvas.height = Math.floor(h * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    initSky();
+  }
+  window.addEventListener('resize', resize);
+  resize();
+
+  function shootAt(cx, cy) {
+    var hitAny = false;
+    var parallaxShift = (offsetX - 0.5) * 40;
+    for (var i = 0; i < birds.length; i++) {
+      var b = birds[i];
+      if (b.falling) continue;
+      var bx = b.x - parallaxShift * b.depth;
+      var dx = bx - cx, dy = b.y - cy;
+      var dist = Math.sqrt(dx * dx + dy * dy);
+      if (!hitAny && dist < 46 * b.depth) {
+        hitAny = true;
+        b.falling = true;
+        b.vx *= 0.35;
+        b.vy = -1.5;
+        b.vrot = (Math.random() < 0.5 ? 1 : -1) * 0.14;
+        for (var f = 0; f < 10; f++) {
+          var ang = Math.random() * Math.PI * 2;
+          var spd = 0.7 + Math.random() * 2.0;
+          feathers.push({
+            x: bx, y: b.y,
+            vx: Math.cos(ang) * spd,
+            vy: Math.sin(ang) * spd - 0.55,
+            rot: Math.random() * Math.PI,
+            vrot: (Math.random() - 0.5) * 0.10,
+            phase: Math.random() * Math.PI * 2,
+            size: (4.5 + Math.random() * 3.8) * b.depth,
+            alpha: 0.92
+          });
+        }
+      } else if (dist < 175) {
+        b.glideTimer = 0;
+        b.vy -= (1 - dist / 175) * 1.15;
+        b.flapSpeed = Math.min(0.28, b.flapSpeed + 0.08);
+      }
+    }
+    pulses.push({ x: cx, y: cy, r: 6, maxR: hitAny ? 40 : 26, hit: hitAny, alpha: 0.82 });
+    if (feathers.length > 65) feathers.splice(0, feathers.length - 65);
+  }
+
+  window.addEventListener('pointerdown', function(e) { shootAt(e.clientX, e.clientY); });
+  window.addEventListener('vellum:offset', function(e) { targetOffset = e.detail.x; });
+  window.addEventListener('vellum:visibility', function(e) { visible = e.detail.visible; });
+
+  // Realistic ornithological bird silhouette with articulated two-joint cambered wings, head, beak & forked tail
+  function drawBird(b, drawX) {
+    var s = 15.5 * b.depth;
+    var depthAlpha = b.alpha * (0.62 + 0.38 * Math.min(1, b.depth));
+    var bodyFill = b.depth > 0.92 ? '#121623' : '#242B3E';
+    var farWingFill = b.depth > 0.92 ? '#1E2538' : '#31394F';
+
+    // Wingbeat kinematics: shoulder leads, outer primary feathers flex with phase lag
+    var gliding = b.glideTimer > 0 && !b.falling;
+    var phase = b.flap;
+    var shoulderLift = b.falling ? -0.45 : (gliding ? -0.22 : Math.sin(phase));
+    var tipLag = b.falling ? -0.65 : (gliding ? -0.14 : Math.sin(phase - 0.72));
+
+    var nearWristX = -s * 0.06;
+    var nearWristY = -s * 0.08 + shoulderLift * s * 0.56;
+    var nearTipX = -s * 0.62 + Math.abs(tipLag) * s * 0.14;
+    var nearTipY = nearWristY + tipLag * s * 0.62 - s * 0.06;
+
+    // Far wing slightly foreshortened and offset forward/up for true 3D side-quarter perspective
+    var farWristX = s * 0.12;
+    var farWristY = -s * 0.12 + shoulderLift * s * 0.44 - s * 0.08;
+    var farTipX = -s * 0.30 + Math.abs(tipLag) * s * 0.10;
+    var farTipY = farWristY + tipLag * s * 0.46 - s * 0.12;
+
+    ctx.save();
+    ctx.translate(drawX, b.y);
+    var pitch = b.falling ? b.rot : Math.max(-0.35, Math.min(0.35, b.vy * 0.14 * b.dir));
+    ctx.rotate(pitch);
+    ctx.scale(b.dir, 1);
+    ctx.globalAlpha = depthAlpha;
+
+    // 1. Far wing (drawn behind body for depth)
+    ctx.fillStyle = farWingFill;
+    ctx.beginPath();
+    ctx.moveTo(s * 0.16, -s * 0.06);
+    ctx.quadraticCurveTo(farWristX + s * 0.10, farWristY - s * 0.06, farTipX, farTipY);
+    ctx.quadraticCurveTo(farWristX - s * 0.18, farWristY + s * 0.12, -s * 0.18, -s * 0.02);
+    ctx.closePath();
+    ctx.fill();
+
+    // 2. Aerodynamic bird body: fanned tail -> arched back -> neck & head -> sharp beak -> curved breast
+    ctx.fillStyle = bodyFill;
+    ctx.beginPath();
+    // Upper forked tail feather
+    ctx.moveTo(-s * 1.06, -s * 0.11);
+    ctx.lineTo(-s * 0.54, -s * 0.06);
+    // Smooth back & shoulder
+    ctx.quadraticCurveTo(-s * 0.10, -s * 0.21, s * 0.36, -s * 0.14);
+    // Neck & crown of head
+    ctx.quadraticCurveTo(s * 0.54, -s * 0.20, s * 0.66, -s * 0.10);
+    // Pointed beak
+    ctx.lineTo(s * 0.85, -s * 0.04);
+    ctx.lineTo(s * 0.67, s * 0.01);
+    // Throat & full aerodynamic breast tapering to tail base
+    ctx.quadraticCurveTo(s * 0.44, s * 0.18, s * 0.04, s * 0.19);
+    ctx.quadraticCurveTo(-s * 0.30, s * 0.16, -s * 0.56, s * 0.05);
+    // Lower forked tail feather & notch
+    ctx.lineTo(-s * 1.02, s * 0.12);
+    ctx.lineTo(-s * 0.78, s * 0.01);
+    ctx.closePath();
+    ctx.fill();
+
+    // 3. Near articulated cambered wing (broad secondary inner wing tapering into swept primaries)
+    ctx.fillStyle = bodyFill;
+    ctx.beginPath();
+    ctx.moveTo(s * 0.24, -s * 0.03);
+    // Leading edge: shoulder to wrist to wingtip
+    ctx.quadraticCurveTo(nearWristX + s * 0.18, nearWristY - s * 0.07, nearWristX, nearWristY);
+    ctx.quadraticCurveTo((nearWristX + nearTipX) * 0.52, (nearWristY + nearTipY) * 0.48 - s * 0.04, nearTipX, nearTipY);
+    // Trailing edge with realistic primary-to-secondary camber returning to rear flank
+    ctx.quadraticCurveTo(nearWristX - s * 0.26, nearWristY + s * 0.20, -s * 0.28, s * 0.08);
+    ctx.closePath();
+    ctx.fill();
+
+    // Subtle warm sunset under-rim highlight on foreground birds
+    if (b.depth > 0.88 && !b.falling) {
+      ctx.strokeStyle = 'rgba(246, 178, 122, 0.28)';
+      ctx.lineWidth = 0.85;
+      ctx.beginPath();
+      ctx.moveTo(s * 0.62, s * 0.02);
+      ctx.quadraticCurveTo(s * 0.24, s * 0.18, -s * 0.34, s * 0.11);
+      ctx.stroke();
+    }
+
+    ctx.restore();
+  }
+
+  function loop() {
+    if (!visible) { requestAnimationFrame(loop); return; }
+    t += 0.015;
+    offsetX += (targetOffset - offsetX) * 0.06;
+
+    // Warm cinematic golden-dusk sky
+    var sky = ctx.createLinearGradient(0, 0, 0, h);
+    sky.addColorStop(0, '#12192B');
+    sky.addColorStop(0.38, '#26324B');
+    sky.addColorStop(0.68, '#7A4F48');
+    sky.addColorStop(0.86, '#D6895E');
+    sky.addColorStop(1, '#261D22');
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, w, h);
+
+    // Low setting sun halo
+    var sunX = w * (0.34 + offsetX * 0.32);
+    var sunY = h * 0.79;
+    var sun = ctx.createRadialGradient(sunX, sunY, 8, sunX, sunY, Math.max(w, h) * 0.52);
+    sun.addColorStop(0, 'rgba(255, 224, 174, 0.52)');
+    sun.addColorStop(0.38, 'rgba(235, 146, 94, 0.22)');
+    sun.addColorStop(1, 'rgba(40, 48, 72, 0)');
+    ctx.fillStyle = sun;
+    ctx.fillRect(0, 0, w, h);
+
+    // Drifting twilight clouds
+    for (var c = 0; c < clouds.length; c++) {
+      var cl = clouds[c];
+      cl.x += cl.speed;
+      if (cl.x - cl.rx > w) cl.x = -cl.rx;
+      var cg = ctx.createRadialGradient(cl.x, cl.y, 4, cl.x, cl.y, cl.rx);
+      cg.addColorStop(0, 'rgba(255, 214, 184, ' + cl.alpha.toFixed(3) + ')');
+      cg.addColorStop(1, 'rgba(255, 214, 184, 0)');
+      ctx.save();
+      ctx.translate(cl.x - (offsetX - 0.5) * 24, cl.y);
+      ctx.scale(1, cl.ry / cl.rx);
+      ctx.fillStyle = cg;
+      ctx.beginPath();
+      ctx.arc(0, 0, cl.rx, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Update & render birds with realistic flap-then-glide cadence
+    var parallaxShift = (offsetX - 0.5) * 40;
+    for (var i = 0; i < birds.length; i++) {
+      var b = birds[i];
+      if (b.falling) {
+        b.vy += 0.14;
+        b.x += b.vx;
+        b.y += b.vy;
+        b.rot += b.vrot;
+        b.alpha = Math.max(0, b.alpha - 0.015);
+        if (b.y > h * 0.90 || b.alpha <= 0.02) {
+          birds[i] = spawnBird(true);
+          continue;
+        }
+      } else {
+        if (b.glideTimer > 0) {
+          b.glideTimer -= 1;
+          b.vy += (0.012 - b.vy * 0.02); // Gentle soaring descent
+        } else {
+          b.flap += b.flapSpeed;
+          b.flapSpeed += (0.145 - b.flapSpeed) * 0.02;
+          // Subtle vertical lift bob synced to wing downstroke
+          b.vy += (-Math.cos(b.flap) * 0.018 - b.vy * 0.035);
+          b.flapCooldown -= 1;
+          if (b.flapCooldown <= 0 && Math.abs(Math.sin(b.flap)) < 0.25) {
+            b.glideTimer = 45 + Math.random() * 80;
+            b.flapCooldown = 80 + Math.random() * 110;
+          }
+        }
+        b.x += b.vx;
+        b.y += b.vy;
+        if (b.y < h * 0.11) b.vy += 0.07;
+        if (b.y > h * 0.66) { b.vy -= 0.07; b.glideTimer = 0; }
+        if ((b.dir === 1 && b.x > w + 60) || (b.dir === -1 && b.x < -60)) {
+          birds[i] = spawnBird(true);
+          continue;
+        }
+      }
+      drawBird(b, b.x - parallaxShift * b.depth);
+    }
+
+    // Fluttering curved quill feathers
+    for (var f = feathers.length - 1; f >= 0; f--) {
+      var ft = feathers[f];
+      ft.vx *= 0.96;
+      ft.vy = ft.vy * 0.95 + 0.032;
+      ft.x += ft.vx + Math.sin(t * 3.6 + ft.phase) * 0.52;
+      ft.y += ft.vy;
+      ft.rot += ft.vrot;
+      ft.alpha -= 0.0065;
+      if (ft.alpha <= 0.02 || ft.y > h) { feathers.splice(f, 1); continue; }
+      ctx.save();
+      ctx.translate(ft.x, ft.y);
+      ctx.rotate(ft.rot);
+      ctx.beginPath();
+      ctx.moveTo(-ft.size, 0);
+      ctx.quadraticCurveTo(0, -ft.size * 0.42, ft.size, 0);
+      ctx.quadraticCurveTo(0, ft.size * 0.26, -ft.size, 0);
+      ctx.fillStyle = 'rgba(22, 26, 40, ' + ft.alpha.toFixed(3) + ')';
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Minimalist tap reticle rings
+    for (var p = pulses.length - 1; p >= 0; p--) {
+      var pl = pulses[p];
+      pl.r += (pl.maxR - pl.r) * 0.22;
+      pl.alpha *= 0.86;
+      if (pl.alpha < 0.03) { pulses.splice(p, 1); continue; }
+      ctx.beginPath();
+      ctx.arc(pl.x, pl.y, pl.r, 0, Math.PI * 2);
+      ctx.strokeStyle = pl.hit
+        ? 'rgba(255, 234, 198, ' + pl.alpha.toFixed(3) + ')'
+        : 'rgba(255, 255, 255, ' + (pl.alpha * 0.45).toFixed(3) + ')';
+      ctx.lineWidth = pl.hit ? 1.8 : 1.0;
+      ctx.stroke();
+    }
+
+    // Distant mountain ridge silhouette at bottom
+    var ridgeShift = (offsetX - 0.5) * 30;
+    ctx.beginPath();
+    ctx.moveTo(0, h);
+    for (var rx = 0; rx <= w + 18; rx += 18) {
+      var ry = h * 0.87 - Math.sin((rx + ridgeShift) * 0.008) * 24 - Math.cos((rx + ridgeShift) * 0.021) * 10;
+      ctx.lineTo(rx, ry);
+    }
+    ctx.lineTo(w, h);
+    ctx.closePath();
+    ctx.fillStyle = '#12151E';
+    ctx.fill();
+
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>

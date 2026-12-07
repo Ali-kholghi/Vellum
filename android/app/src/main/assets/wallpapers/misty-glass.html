@@ -1,0 +1,241 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: #16222a; touch-action: none; }
+  canvas { display: block; width: 100%; height: 100%; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+(function() {
+  var canvas = document.getElementById('c');
+  var ctx = canvas.getContext('2d');
+  var sceneCanvas = document.createElement('canvas');
+  var sceneCtx = sceneCanvas.getContext('2d');
+  var fogBase = document.createElement('canvas');
+  var fogBaseCtx = fogBase.getContext('2d');
+  var fogWork = document.createElement('canvas');
+  var fogWorkCtx = fogWork.getContext('2d');
+  var brushSprite = document.createElement('canvas');
+  brushSprite.width = 64;
+  brushSprite.height = 64;
+  var bsCtx = brushSprite.getContext('2d');
+  var bsGrad = bsCtx.createRadialGradient(32, 32, 8, 32, 32, 32);
+  bsGrad.addColorStop(0, 'rgba(0,0,0,1)');
+  bsGrad.addColorStop(0.65, 'rgba(0,0,0,0.72)');
+  bsGrad.addColorStop(1, 'rgba(0,0,0,0)');
+  bsCtx.fillStyle = bsGrad;
+  bsCtx.fillRect(0, 0, 64, 64);
+
+  var w = 0, h = 0, fw = 0, fh = 0, scale = 0.5;
+  var dpr = Math.min(window.devicePixelRatio || 1, 2);
+  var visible = true, t = 0;
+  var offsetX = 0.5, targetOffset = 0.5;
+  var strokes = []; // { x, y, r, born }
+  var lastDraw = null;
+
+  var HOLD_MS = 10000;
+  var FADE_MS = 4500;
+
+  function buildClearScene() {
+    var sw = Math.max(2, Math.floor(w * 1.16));
+    var sh = Math.max(2, Math.floor(h));
+    sceneCanvas.width = sw;
+    sceneCanvas.height = sh;
+
+    // Crisp alpine dusk vista outside the window
+    var sky = sceneCtx.createLinearGradient(0, 0, 0, sh);
+    sky.addColorStop(0, '#0D1B2A');
+    sky.addColorStop(0.36, '#1E3448');
+    sky.addColorStop(0.62, '#4A5E6D');
+    sky.addColorStop(0.80, '#B07B56');
+    sky.addColorStop(1, '#1A242B');
+    sceneCtx.fillStyle = sky;
+    sceneCtx.fillRect(0, 0, sw, sh);
+
+    // Warm distant amber sunset / cabin glow
+    var glow = sceneCtx.createRadialGradient(sw * 0.52, sh * 0.66, 10, sw * 0.52, sh * 0.66, Math.max(sw, sh) * 0.58);
+    glow.addColorStop(0, 'rgba(255, 206, 142, 0.52)');
+    glow.addColorStop(0.45, 'rgba(218, 140, 88, 0.20)');
+    glow.addColorStop(1, 'rgba(20, 34, 48, 0)');
+    sceneCtx.fillStyle = glow;
+    sceneCtx.fillRect(0, 0, sw, sh);
+
+    // Distant mountain range 1
+    sceneCtx.beginPath();
+    sceneCtx.moveTo(0, sh);
+    for (var x = 0; x <= sw + 16; x += 16) {
+      var y1 = sh * 0.68 - Math.sin(x * 0.0085 + 0.6) * 42 - Math.cos(x * 0.019) * 18;
+      sceneCtx.lineTo(x, y1);
+    }
+    sceneCtx.lineTo(sw, sh);
+    sceneCtx.closePath();
+    sceneCtx.fillStyle = '#203240';
+    sceneCtx.fill();
+
+    // Closer pine-ridge silhouette
+    sceneCtx.beginPath();
+    sceneCtx.moveTo(0, sh);
+    for (var x2 = 0; x2 <= sw + 12; x2 += 12) {
+      var y2 = sh * 0.78 - Math.sin(x2 * 0.011 + 2.2) * 30 - Math.cos(x2 * 0.028) * 10;
+      sceneCtx.lineTo(x2, y2);
+    }
+    sceneCtx.lineTo(sw, sh);
+    sceneCtx.closePath();
+    sceneCtx.fillStyle = '#121E26';
+    sceneCtx.fill();
+
+    // Warm distant lights along valley floor
+    var lights = [
+      [0.24, 0.79, 2.2, '#FFD79A'], [0.27, 0.80, 1.6, '#FFB970'],
+      [0.54, 0.77, 2.6, '#FFE2B0'], [0.58, 0.78, 1.8, '#FFC478'],
+      [0.74, 0.81, 2.0, '#FFD492'], [0.41, 0.82, 1.7, '#9ED8EA']
+    ];
+    for (var i = 0; i < lights.length; i++) {
+      var l = lights[i];
+      var lx = l[0] * sw, ly = l[1] * sh;
+      var lg = sceneCtx.createRadialGradient(lx, ly, 0.5, lx, ly, l[2] * 9);
+      lg.addColorStop(0, l[3]);
+      lg.addColorStop(1, 'rgba(255, 200, 130, 0)');
+      sceneCtx.fillStyle = lg;
+      sceneCtx.beginPath();
+      sceneCtx.arc(lx, ly, l[2] * 9, 0, Math.PI * 2);
+      sceneCtx.fill();
+    }
+  }
+
+  function buildFogTexture() {
+    fw = Math.max(2, Math.floor(w * scale));
+    fh = Math.max(2, Math.floor(h * scale));
+    fogBase.width = fw;
+    fogBase.height = fh;
+    fogWork.width = fw;
+    fogWork.height = fh;
+
+    // Soft steamed-glass condensation gradient
+    var fg = fogBaseCtx.createLinearGradient(0, 0, fw * 0.25, fh);
+    fg.addColorStop(0, 'rgba(196, 212, 222, 0.86)');
+    fg.addColorStop(0.45, 'rgba(210, 222, 230, 0.84)');
+    fg.addColorStop(0.82, 'rgba(222, 214, 206, 0.86)');
+    fg.addColorStop(1, 'rgba(176, 192, 204, 0.88)');
+    fogBaseCtx.fillStyle = fg;
+    fogBaseCtx.fillRect(0, 0, fw, fh);
+
+    // Subtle organic steam clouds & fine frost grain
+    for (var i = 0; i < 48; i++) {
+      var gx = Math.random() * fw, gy = Math.random() * fh;
+      var gr = 18 + Math.random() * 52;
+      var cg = fogBaseCtx.createRadialGradient(gx, gy, 1, gx, gy, gr);
+      cg.addColorStop(0, i % 2 === 0 ? 'rgba(240, 246, 250, 0.14)' : 'rgba(130, 152, 168, 0.10)');
+      cg.addColorStop(1, 'rgba(210, 224, 232, 0)');
+      fogBaseCtx.fillStyle = cg;
+      fogBaseCtx.beginPath();
+      fogBaseCtx.arc(gx, gy, gr, 0, Math.PI * 2);
+      fogBaseCtx.fill();
+    }
+    for (var j = 0; j < 260; j++) {
+      fogBaseCtx.fillStyle = 'rgba(255, 255, 255, ' + (0.04 + Math.random() * 0.08).toFixed(3) + ')';
+      fogBaseCtx.fillRect(Math.random() * fw, Math.random() * fh, 1.2, 1.2);
+    }
+  }
+
+  function resize() {
+    w = window.innerWidth;
+    h = window.innerHeight;
+    canvas.width = Math.floor(w * dpr);
+    canvas.height = Math.floor(h * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    buildClearScene();
+    buildFogTexture();
+  }
+  window.addEventListener('resize', resize);
+  resize();
+
+  function addStrokePoint(x, y, r) {
+    var now = performance.now();
+    strokes.push({ x: x, y: y, r: r, born: now });
+    if (strokes.length > 950) strokes.shift();
+  }
+
+  function drawLine(x0, y0, x1, y1) {
+    var dx = x1 - x0, dy = y1 - y0;
+    var dist = Math.sqrt(dx * dx + dy * dy);
+    var steps = Math.max(1, Math.ceil(dist / 7));
+    for (var i = 1; i <= steps; i++) {
+      var f = i / steps;
+      addStrokePoint(x0 + dx * f, y0 + dy * f, 20 + Math.random() * 4);
+    }
+  }
+
+  window.addEventListener('pointerdown', function(e) {
+    lastDraw = { x: e.clientX, y: e.clientY };
+    addStrokePoint(e.clientX, e.clientY, 22);
+  });
+  window.addEventListener('pointermove', function(e) {
+    if (e.buttons > 0 || e.pointerType === 'touch') {
+      if (lastDraw) {
+        drawLine(lastDraw.x, lastDraw.y, e.clientX, e.clientY);
+      } else {
+        addStrokePoint(e.clientX, e.clientY, 21);
+      }
+      lastDraw = { x: e.clientX, y: e.clientY };
+    }
+  });
+  window.addEventListener('pointerup', function() { lastDraw = null; });
+  window.addEventListener('pointercancel', function() { lastDraw = null; });
+  window.addEventListener('vellum:offset', function(e) { targetOffset = e.detail.x; });
+  window.addEventListener('vellum:visibility', function(e) { visible = e.detail.visible; });
+
+  function loop() {
+    if (!visible) { requestAnimationFrame(loop); return; }
+    t += 0.015;
+    offsetX += (targetOffset - offsetX) * 0.06;
+    var now = performance.now();
+
+    // 1. Draw crisp clear scene behind the glass
+    var shift = -offsetX * (sceneCanvas.width - w);
+    ctx.drawImage(sceneCanvas, shift, 0, sceneCanvas.width, h);
+
+    // 2. Compose fog mask with exact 10s hold + smooth 4.5s re-fogging
+    fogWorkCtx.globalCompositeOperation = 'source-over';
+    fogWorkCtx.clearRect(0, 0, fw, fh);
+    fogWorkCtx.drawImage(fogBase, 0, 0);
+
+    if (strokes.length > 0) {
+      fogWorkCtx.globalCompositeOperation = 'destination-out';
+      var writeIdx = 0;
+      for (var i = 0; i < strokes.length; i++) {
+        var st = strokes[i];
+        var age = now - st.born;
+        if (age >= HOLD_MS + FADE_MS) continue;
+        strokes[writeIdx++] = st;
+
+        var clearAlpha = 1;
+        if (age > HOLD_MS) {
+          var p = (age - HOLD_MS) / FADE_MS;
+          clearAlpha = 1 - (p * p * (3 - 2 * p));
+        }
+
+        var sx = st.x * scale, sy = st.y * scale, sr = st.r * scale;
+        fogWorkCtx.globalAlpha = clearAlpha;
+        fogWorkCtx.drawImage(brushSprite, sx - sr, sy - sr, sr * 2, sr * 2);
+      }
+      fogWorkCtx.globalAlpha = 1;
+      strokes.length = writeIdx;
+    }
+
+    // 3. Composite steamed fog onto window
+    ctx.drawImage(fogWork, 0, 0, w, h);
+
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>

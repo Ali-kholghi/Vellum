@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: #1c1713; touch-action: none; }
+  canvas { display: block; width: 100%; height: 100%; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+(function() {
+  var canvas = document.getElementById('c');
+  var ctx = canvas.getContext('2d');
+  var w = 0, h = 0, dpr = Math.min(window.devicePixelRatio || 1, 2);
+  var visible = true, t = 0;
+  var offsetX = 0.5, targetOffset = 0.5;
+  var touchWave = { x: 0.5, y: 0.5, energy: 0 };
+  var grains = [];
+
+  function initGrains() {
+    grains = [];
+    for (var i = 0; i < 55; i++) {
+      grains.push({
+        x: Math.random() * w,
+        y: Math.random() * h,
+        vx: 0.45 + Math.random() * 0.95,
+        r: 0.6 + Math.random() * 1.1,
+        alpha: 0.14 + Math.random() * 0.24
+      });
+    }
+  }
+
+  function resize() {
+    w = window.innerWidth;
+    h = window.innerHeight;
+    canvas.width = Math.floor(w * dpr);
+    canvas.height = Math.floor(h * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    initGrains();
+  }
+  window.addEventListener('resize', resize);
+  resize();
+
+  function ping(cx, cy) {
+    touchWave.x = cx / Math.max(w, 1);
+    touchWave.y = cy / Math.max(h, 1);
+    touchWave.energy = 1;
+  }
+  window.addEventListener('pointerdown', function(e) { ping(e.clientX, e.clientY); });
+  window.addEventListener('pointermove', function(e) {
+    if (e.buttons > 0 || e.pointerType === 'touch') ping(e.clientX, e.clientY);
+  });
+  window.addEventListener('vellum:offset', function(e) { targetOffset = e.detail.x; });
+  window.addEventListener('vellum:visibility', function(e) { visible = e.detail.visible; });
+
+  var ridges = [
+    { y: 0.24, amp: 24, freq: 0.0046, top: '#5D4A3A', bot: '#2A211B', rim: 'rgba(244, 224, 196, 0.24)', speed: 0.22 },
+    { y: 0.39, amp: 32, freq: 0.0052, top: '#785E48', bot: '#32261E', rim: 'rgba(246, 226, 196, 0.30)', speed: -0.18 },
+    { y: 0.55, amp: 36, freq: 0.0042, top: '#967658', bot: '#382B22', rim: 'rgba(250, 232, 204, 0.34)', speed: 0.26 },
+    { y: 0.71, amp: 34, freq: 0.0058, top: '#B18E6C', bot: '#2C221A', rim: 'rgba(255, 240, 214, 0.38)', speed: -0.22 },
+    { y: 0.86, amp: 26, freq: 0.0049, top: '#4B3A2C', bot: '#18130F', rim: 'rgba(242, 214, 178, 0.22)', speed: 0.16 }
+  ];
+
+  function loop() {
+    if (!visible) { requestAnimationFrame(loop); return; }
+    t += 0.011;
+    offsetX += (targetOffset - offsetX) * 0.06;
+    touchWave.energy *= 0.965;
+
+    // Warm desert dusk backdrop
+    var sky = ctx.createLinearGradient(0, 0, w * 0.25, h);
+    sky.addColorStop(0, '#1B1612');
+    sky.addColorStop(0.35, '#2E251E');
+    sky.addColorStop(1, '#15110E');
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, w, h);
+
+    // Subtle low desert sun bloom
+    var sunX = w * (0.28 + offsetX * 0.44);
+    var sun = ctx.createRadialGradient(sunX, h * 0.14, 6, sunX, h * 0.14, Math.max(w, h) * 0.55);
+    sun.addColorStop(0, 'rgba(242, 202, 152, 0.24)');
+    sun.addColorStop(0.5, 'rgba(182, 134, 88, 0.08)');
+    sun.addColorStop(1, 'rgba(27, 22, 18, 0)');
+    ctx.fillStyle = sun;
+    ctx.fillRect(0, 0, w, h);
+
+    // Sculpted sandstone dune ridges
+    for (var i = 0; i < ridges.length; i++) {
+      var rg = ridges[i];
+      var baseY = h * rg.y;
+      var shift = (offsetX - 0.5) * (60 + i * 32);
+
+      ctx.beginPath();
+      ctx.moveTo(0, h);
+      for (var x = 0; x <= w + 16; x += 12) {
+        var nx = x / Math.max(w, 1);
+        var dy = rg.y - touchWave.y;
+        var dx = nx - touchWave.x;
+        var dist = Math.sqrt(dx * dx + dy * dy);
+        var harm = Math.exp(-dist * 4.8) * Math.sin(dist * 22 - t * 6) * 26 * touchWave.energy;
+
+        var crest =
+          Math.sin((x + shift) * rg.freq + t * rg.speed + i * 1.9) * rg.amp +
+          Math.cos((x - shift * 0.45) * rg.freq * 1.8 - t * 0.2) * (rg.amp * 0.35) +
+          harm;
+        ctx.lineTo(x, baseY + crest);
+      }
+      ctx.lineTo(w, h);
+      ctx.closePath();
+
+      var duneGrad = ctx.createLinearGradient(0, baseY - rg.amp, 0, baseY + h * 0.24);
+      duneGrad.addColorStop(0, rg.top);
+      duneGrad.addColorStop(1, rg.bot);
+      ctx.fillStyle = duneGrad;
+      ctx.fill();
+
+      // Golden-hour sunlit rim line along crest
+      ctx.strokeStyle = rg.rim;
+      ctx.lineWidth = 1.1;
+      ctx.stroke();
+    }
+
+    // Fine wind-blown sunlit sand grains
+    for (var g = 0; g < grains.length; g++) {
+      var gr = grains[g];
+      gr.x += gr.vx + touchWave.energy * 1.4;
+      gr.y += Math.sin(t + g) * 0.14;
+      if (gr.x > w + 10) { gr.x = -10; gr.y = Math.random() * h; }
+      ctx.beginPath();
+      ctx.arc(gr.x, gr.y, gr.r, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(248, 228, 198, ' + gr.alpha.toFixed(3) + ')';
+      ctx.fill();
+    }
+
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>

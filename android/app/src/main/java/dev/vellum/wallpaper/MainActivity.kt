@@ -1118,9 +1118,20 @@ private fun formatFileSize(bytes: Long): String {
 }
 
 private fun swatchPaletteFor(name: String): Pair<Color, Color> = when {
+    name.contains("misty", true) || name.contains("fog", true) -> Color(0xFF94B8C4) to Color(0xFF18242C)
+    name.contains("celestial", true) || name.contains("firework", true) -> Color(0xFFF59E0B) to Color(0xFF070C1A)
+    name.contains("dusk", true) || name.contains("flock", true) -> Color(0xFFD98C5F) to Color(0xFF182032)
+    name.contains("pond", true) || name.contains("frog", true) || name.contains("hunter", true) -> Color(0xFF4ADE80) to Color(0xFF0A1C1A)
+    name.contains("rain", true) -> Color(0xFF6EA8BD) to Color(0xFF0F1821)
+    name.contains("snow", true) || name.contains("alpine", true) -> Color(0xFF93C5FD) to Color(0xFF0C1826)
+    name.contains("lava", true) || name.contains("velvet", true) -> Color(0xFFF97316) to Color(0xFF1A0D16)
+    name.contains("molten", true) || name.contains("basalt", true) -> Color(0xFFEA580C) to Color(0xFF120B08)
+    name.contains("bourbon", true) -> Color(0xFFD97706) to Color(0xFF230F06)
+    name.contains("boreal", true) || name.contains("aurora", true) -> Color(0xFF10B981) to Color(0xFF050D14)
+    name.contains("kyoto", true) || name.contains("koi", true) -> Color(0xFFDC4A2F) to Color(0xFF0A191A)
+    name.contains("dune", true) -> Color(0xFFC8A379) to Color(0xFF1D1814)
     name.contains("kinetic", true) -> Color(0xFF0F766E) to Color(0xFF0A1719)
     name.contains("obsidian", true) -> Color(0xFFC28A4B) to Color(0xFF141416)
-    name.contains("solar", true) -> Color(0xFFC25E3B) to Color(0xFF1B1917)
     name.contains("magnetic", true) -> Color(0xFF2563EB) to Color(0xFFDCE2EA)
     else -> {
         val palettes = listOf(

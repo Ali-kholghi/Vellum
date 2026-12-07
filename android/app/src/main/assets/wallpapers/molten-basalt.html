@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: #100907; touch-action: none; }
+  canvas { display: block; width: 100%; height: 100%; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+(function() {
+  var canvas = document.getElementById('c');
+  var ctx = canvas.getContext('2d');
+  var off = document.createElement('canvas');
+  var offCtx = off.getContext('2d');
+  var fw = 92, fh = 164;
+  off.width = fw;
+  off.height = fh;
+  var imgData = offCtx.createImageData(fw, fh);
+  var data = imgData.data;
+
+  var w = 0, h = 0, dpr = Math.min(window.devicePixelRatio || 1, 2);
+  var visible = true, t = 0;
+  var offsetX = 0.5, targetOffset = 0.5;
+  var heat = { x: 0.5, y: 0.5, energy: 0 };
+  var embers = [];
+
+  function initEmbers() {
+    embers = [];
+    for (var i = 0; i < 34; i++) {
+      embers.push({
+        x: Math.random() * w,
+        y: Math.random() * h,
+        r: 0.9 + Math.random() * 1.9,
+        vy: 0.35 + Math.random() * 0.85,
+        phase: Math.random() * Math.PI * 2,
+        life: Math.random()
+      });
+    }
+  }
+
+  function resize() {
+    w = window.innerWidth;
+    h = window.innerHeight;
+    canvas.width = Math.floor(w * dpr);
+    canvas.height = Math.floor(h * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    initEmbers();
+  }
+  window.addEventListener('resize', resize);
+  resize();
+
+  function triggerHeat(cx, cy) {
+    heat.x = cx / Math.max(w, 1);
+    heat.y = cy / Math.max(h, 1);
+    heat.energy = Math.min(1.2, heat.energy + 0.65);
+    for (var k = 0; k < 3; k++) {
+      embers.push({
+        x: cx + (Math.random() - 0.5) * 26,
+        y: cy + (Math.random() - 0.5) * 26,
+        r: 1.2 + Math.random() * 1.8,
+        vy: 0.9 + Math.random() * 1.1,
+        phase: Math.random() * Math.PI * 2,
+        life: 0.1
+      });
+    }
+    if (embers.length > 52) embers.splice(0, embers.length - 52);
+  }
+  window.addEventListener('pointerdown', function(e) { triggerHeat(e.clientX, e.clientY); });
+  window.addEventListener('pointermove', function(e) {
+    if (e.buttons > 0 || e.pointerType === 'touch') triggerHeat(e.clientX, e.clientY);
+  });
+  window.addEventListener('vellum:offset', function(e) { targetOffset = e.detail.x; });
+  window.addEventListener('vellum:visibility', function(e) { visible = e.detail.visible; });
+
+  function loop() {
+    if (!visible) { requestAnimationFrame(loop); return; }
+    t += 0.011;
+    offsetX += (targetOffset - offsetX) * 0.06;
+    heat.energy *= 0.975;
+
+    var pShift = (offsetX - 0.5) * 0.9;
+    var flowY = t * 0.42;
+    var idx = 0;
+
+    for (var py = 0; py < fh; py++) {
+      var ny = py / fh;
+      var y = ny * 5.2 - flowY;
+      for (var px = 0; px < fw; px++) {
+        var nx = px / fw;
+        var x = nx * 3.1 + pShift;
+
+        // Domain-warped ridge noise producing organic basalt plates & glowing lava rivers
+        var wx = x + Math.sin(y * 1.35 + t * 0.55) * 0.62 + Math.cos(x * 1.8 - y * 0.9) * 0.34;
+        var wy = y + Math.cos(x * 1.55 - t * 0.45) * 0.58 + Math.sin(y * 2.1 + x * 0.7) * 0.32;
+
+        var v1 = Math.sin(wx * 2.1 + wy * 1.4);
+        var v2 = Math.cos(wx * 1.6 - wy * 2.3 + t * 0.35);
+        var v3 = Math.sin((wx + wy) * 3.2 - t * 0.25) * 0.45;
+        var ridge = 1 - Math.abs(v1 + v2 * 0.85 + v3) * 0.52;
+
+        // Interactive fingertip magma flare
+        if (heat.energy > 0.02) {
+          var hdx = nx - heat.x, hdy = (ny - heat.y) * 1.7;
+          var hd = Math.sqrt(hdx * hdx + hdy * hdy);
+          if (hd < 0.34) {
+            ridge += (1 - hd / 0.34) * 0.48 * heat.energy;
+          }
+        }
+
+        // Basalt crust vs incandescent magma palette
+        var r = 15, g = 11, b = 10;
+        if (ridge > 0.52) {
+          var m = Math.min(1, (ridge - 0.52) / 0.48);
+          var m2 = m * m;
+          var m3 = m2 * m;
+          r = 22 + m * 233;
+          g = 12 + m2 * 142 + m3 * 92;
+          b = 10 + m3 * 135;
+        } else {
+          // Subtle warm obsidian rock texture
+          var crust = Math.max(0, ridge) * 20;
+          r = 16 + crust * 0.9;
+          g = 13 + crust * 0.65;
+          b = 12 + crust * 0.55;
+        }
+
+        data[idx++] = r > 255 ? 255 : r;
+        data[idx++] = g > 255 ? 255 : g;
+        data[idx++] = b > 255 ? 255 : b;
+        data[idx++] = 255;
+      }
+    }
+
+    offCtx.putImageData(imgData, 0, 0);
+    ctx.drawImage(off, 0, 0, w, h);
+
+    // Rising glowing ember sparks
+    for (var i = 0; i < embers.length; i++) {
+      var em = embers[i];
+      em.y -= em.vy;
+      em.x += Math.sin(t * 2.2 + em.phase) * 0.45;
+      em.life += 0.008;
+      if (em.y < -10 || em.life > 1) {
+        em.x = Math.random() * w;
+        em.y = h + Math.random() * 20;
+        em.life = 0;
+      }
+      var alpha = Math.sin(em.life * Math.PI) * 0.85;
+      ctx.beginPath();
+      ctx.arc(em.x, em.y, em.r, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(255, 206, 118, ' + alpha.toFixed(3) + ')';
+      ctx.fill();
+    }
+
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>

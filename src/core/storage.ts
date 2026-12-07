@@ -14,16 +14,31 @@ const STORAGE_KEYS = {
   androidConfig: 'vellum.androidConfig.v1',
 } as const;
 
+const RETIRED_BUILTIN_IDS = new Set(['solar-chrono', 'solar-horizon']);
+
 export function loadPersistedWallpapers(): WallpaperItem[] {
   try {
     const raw = window.localStorage.getItem(STORAGE_KEYS.wallpapers);
     if (!raw) return BUILTIN_WALLPAPERS;
     const parsed = JSON.parse(raw) as WallpaperItem[];
     if (!Array.isArray(parsed) || parsed.length === 0) return BUILTIN_WALLPAPERS;
-    // Keep any user-uploaded / edited items and ensure built-ins exist
-    const existingIds = new Set(parsed.map((w) => w.id));
+    const builtinMap = new Map(BUILTIN_WALLPAPERS.map((b) => [b.id, b]));
+    // Prune retired built-ins and refresh built-ins whose code was upgraded
+    const cleaned = parsed
+      .filter((w) => !(w.source === 'builtin' && RETIRED_BUILTIN_IDS.has(w.id)))
+      .map((w) => {
+        if (w.source === 'builtin') {
+          const latest = builtinMap.get(w.id);
+          if (latest && latest.updatedAt > w.updatedAt) {
+            return latest;
+          }
+        }
+        return w;
+      });
+    // Keep any user-uploaded / edited items and ensure all current built-ins exist
+    const existingIds = new Set(cleaned.map((w) => w.id));
     const missingBuiltins = BUILTIN_WALLPAPERS.filter((b) => !existingIds.has(b.id));
-    return [...parsed, ...missingBuiltins];
+    return [...cleaned, ...missingBuiltins];
   } catch {
     return BUILTIN_WALLPAPERS;
   }
